@@ -61,41 +61,47 @@ checked against Accelerate during the run. Raw data:
 
 | size | naive | reorder | tiled | neon | threaded | accelerate |
 |---:|---:|---:|---:|---:|---:|---:|
-| 128 | 2.0 | 20.2 | 20.2 | 54.5 | 36.5 | 838.9 |
-| 256 | 1.7 | 14.2 | 15.8 | 43.9 | 111.5 | 684.8 |
-| 512 | 1.2 | 8.6 | 7.4 | 30.4 | 85.8 | 217.9 |
-| 768 | 1.1 | 7.2 | 6.0 | 20.6 | 35.0 | 86.3 |
-| 1024 | 0.3 | 6.3 | 5.3 | 25.3 | 39.9 | 87.8 |
-| 1536 | – | 5.6 | 5.7 | 27.0 | 49.6 | 87.0 |
-| 2048 | – | 6.3 | 5.2 | 26.7 | 46.8 | 99.9 |
+| 128 | 1.7 | 20.2 | 20.2 | 54.5 | 39.9 | 838.9 |
+| 256 | 3.2 | 31.9 | 35.5 | 114.1 | 191.7 | 1766.0 |
+| 512 | 3.0 | 32.6 | 27.6 | 119.8 | 408.6 | 1699.0 |
+| 768 | 2.8 | 32.6 | 36.6 | 122.5 | 485.0 | 1919.4 |
+| 1024 | 2.5 | 32.6 | 26.3 | 120.8 | 474.8 | 1865.8 |
+| 1536 | – | 32.6 | 27.2 | 120.0 | 475.5 | 2042.2 |
+| 2048 | – | 32.7 | 22.1 | 116.4 | 461.7 | 1910.6 |
 
 `–` means skipped: the naive kernel takes too long above n = 1024.
 
-**Read this table with its caveat.** The run was made with macOS **Low Power
-Mode enabled** (`pmset -g` reports `lowpowermode 1`), on a laptop running other
-applications. Low Power Mode caps sustained clock speeds. Every column,
-including Accelerate, falls as the run goes on and the matrices get larger.
-Run-to-run variance was large: in an earlier run of the same kernels on the
-same machine, `neon` reached 60.5 GFLOP/s at n = 1536, `threaded` 259.0
-GFLOP/s and `accelerate` 951.9 GFLOP/s at n = 512. Treat the absolute numbers
-as a lower bound and the *ordering* of the columns as the result. For
-publication-quality numbers, rerun `make bench` on AC power with Low Power Mode
-off and nothing else running.
+**Run conditions.** AC power, Low Power Mode off (`pmset -g` reports
+`lowpowermode 0`), container runtime stopped, 1-minute load average 1.59 at
+the start (`uptime`), with normal desktop apps still open. The table is a
+single `make bench` run; each cell is the median of 7 timed calls. It is not
+an average across runs. Power mode matters a lot: on this machine,
+runs with Low Power Mode on were up to 19x slower at large sizes, with
+Accelerate hit hardest. The n = 128 row is the least reliable, because one call
+takes only tens of microseconds. That is close to the 1 µs resolution of
+`CLOCK_MONOTONIC` and too short for the CPU clock to ramp up after a single
+warm-up call.
 
-What the table shows in spite of that:
+What the table shows:
 
-- **Loop order alone** (naive to reorder) is a 6x-21x win: same arithmetic,
+- **Loop order alone** (naive to reorder) is a 10x-13x win: same arithmetic,
   cache-friendly access.
-- **Naive tiling** (kernel 3) does not consistently beat the reordered loop here. Its tiles
-  are strided views into the big matrices, so it suffers TLB and conflict
-  misses. Kernel 4's packing step fixes that.
-- **Packing + the NEON micro-kernel** gives 2.7x-4.8x over the auto-vectorised
-  loops on one core.
-- **Threading** gives another 1.6x-2.8x for n >= 256, which is well short of
-  10x. Part of the gap is the throttled clocks and the six slower E-cores, and
-  part is the simple threading design (see limitations). It loses to single-threaded at
-  n = 128, where creating threads costs more than the work saves.
-- **Accelerate** is 1.8x-15x faster than the best kernel here (see limitations).
+- **Naive tiling** (kernel 3) does not consistently beat the reordered loop.
+  It is ahead at 256 and 768 and behind elsewhere, and worst at 2048. Its
+  tiles are strided views into the big matrices, so it suffers TLB misses and
+  power-of-two cache-set conflicts. Kernel 4's packing step fixes that.
+- **Packing + the NEON micro-kernel** gives 3.2x-3.7x over the best
+  auto-vectorised loop for n >= 256, holding about 115-122 GFLOP/s on one core
+  from 256 to 2048. That is in the range of the estimated per-P-core FMA
+  ceiling discussed in EXPLAINED.md.
+- **Threading** (10 threads) gives about 4x over one core for n >= 768. The
+  scaling is far from 10x because the 6 efficiency cores are much slower than
+  the 4 performance cores, and the threading design is simple (see
+  limitations). At n = 128 it is slower than single-threaded, because creating
+  threads costs more than the work saves.
+- **Accelerate** is about 4x faster than the threaded kernel for n >= 512, and
+  9x-15x faster at the small sizes. Most of that gap is hardware: it runs on
+  Apple's matrix unit, not NEON (see limitations).
 
 ## Correctness
 
@@ -158,7 +164,7 @@ EXPLAINED.md            teaching walkthrough + interview Q&A
 - **Scope**: row-major, no transposes, no `alpha`/`beta`, contiguous matrices
   only (the internal `gemm_packed` does accept leading dimensions), `int`
   dimensions, FP32 only. No FP16/BF16 path.
-- **Benchmark conditions**: see the Low Power Mode caveat above. The harness
+- **Benchmark conditions**: see the run conditions above. The harness
   raises its QoS class to `USER_INTERACTIVE` so macOS prefers P-cores, but it
   does not pin threads (macOS offers no hard core affinity).
 - macOS/arm64 only: the micro-kernel uses `<arm_neon.h>` and the benchmark
