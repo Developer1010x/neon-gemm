@@ -87,7 +87,7 @@ What the table shows:
 - **Loop order alone** (naive to reorder) is a 10x-13x win: same arithmetic,
   cache-friendly access.
 - **Naive tiling** (kernel 3) does not consistently beat the reordered loop.
-  It is ahead at 256 and 768 and behind elsewhere, and worst at 2048. Its
+  It is ahead at 256 and 768, level at 128 and behind elsewhere, and worst at 2048. Its
   tiles are strided views into the big matrices, so it suffers TLB misses and
   power-of-two cache-set conflicts. Kernel 4's packing step fixes that.
 - **Packing + the NEON micro-kernel** gives 3.2x-3.7x over the best
@@ -100,7 +100,7 @@ What the table shows:
   limitations). At n = 128 it is slower than single-threaded, because creating
   threads costs more than the work saves.
 - **Accelerate** is about 4x faster than the threaded kernel for n >= 512, and
-  9x-15x faster at the small sizes. Most of that gap is hardware: it runs on
+  9x-15x faster than the best of this project's kernels at 128 and 256. Most of that gap is hardware: it runs on
   Apple's matrix unit, not NEON (see limitations).
 
 ## Correctness
@@ -142,6 +142,7 @@ src/gemm_threaded.c     kernel 5: pthreads work queue
 tests/test_gemm.c       correctness harness
 bench/bench_gemm.c      benchmark harness (CSV + Markdown output)
 python/neon_gemm.py     ctypes binding demo
+docs/                   requirements and design
 results/                benchmark output from the run above
 EXPLAINED.md            teaching walkthrough + interview Q&A
 ```
@@ -169,6 +170,12 @@ EXPLAINED.md            teaching walkthrough + interview Q&A
   does not pin threads (macOS offers no hard core affinity).
 - macOS/arm64 only: the micro-kernel uses `<arm_neon.h>` and the benchmark
   links Accelerate.
+
+## Documentation
+
+- [Requirements](docs/REQUIREMENTS.md)
+- [Design](docs/DESIGN.md)
+- [Explained](EXPLAINED.md)
 
 ## References
 

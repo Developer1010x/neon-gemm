@@ -12,7 +12,7 @@ covers the reasoning behind them.
 GEMM (GEneral Matrix Multiply, `C = alpha*A*B + beta*C`) is where nearly all
 of the arithmetic in a neural network happens:
 
-- **Linear / fully-connected layers** are literally `Y = X * W` with a batch
+- **Linear / fully connected layers** are literally `Y = X * W` with a batch
   of activations `X` (batch x in_features) and weights `W` (in x out).
 - **Attention** in transformers is three projections (Q, K, V: GEMMs), then
   `Q * K^T` (a batched GEMM), softmax, then `P * V` (another batched GEMM),
@@ -112,7 +112,7 @@ Tiling has a cost: tiles of a large matrix are *strided* views. A 128-wide tile
 of a 2048-wide matrix spans 128 rows that are 8 KiB apart. That means many
 pages (TLB pressure) and, when the leading dimension is a power of two, rows
 that map to the same cache sets and evict each other (**conflict misses**).
-This is why tiled performance can dip at sizes like 2048 or 768, and why the
+This is why tiled performance can dip at sizes like 512, 1024 or 2048, and why the
 next step copies tiles into contiguous buffers.
 
 ---
@@ -263,7 +263,7 @@ fight over it. The fix is padding each slot to a full cache line.
 
 Apple's `cblas_sgemm` in Accelerate does not run on NEON. On Apple silicon it
 uses the **matrix coprocessor**, historically an undocumented unit called AMX.
-On M4 Apple exposes it through the standard ARMv9 **SME/SME2** (Scalable Matrix
+On M4, Apple exposes it through the standard ARMv9 **SME/SME2** (Scalable Matrix
 Extension). This machine reports `hw.optional.arm.FEAT_SME: 1` and
 `hw.optional.arm.FEAT_SME2: 1`.
 
@@ -354,7 +354,7 @@ FLOP per 3 elements with no reuse. Once intensity is above the machine's ridge
 point (peak FLOP/s divided by bandwidth), you are compute-bound, but only if the
 kernel actually realises that reuse through tiling.
 
-**2. Swapping loop order from ijk to ikj gave a big speedup with the same
+**2. Swapping loop order from ijk to ikj gave a big speed-up with the same
 arithmetic. Why?**
 In row-major storage, ijk walks B down a column (stride N), so every access
 touches a new cache line and often a new page. ikj makes the inner loop a
